@@ -1,0 +1,143 @@
+<!DOCTYPE html> <html lang="en"> <head> <meta http-equiv="Content-Type" content="text/html; charset=UTF-8"> <meta charset="utf-8"> <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"> <meta http-equiv="X-UA-Compatible" content="IE=edge"> <title> Free memory in MoE training: the memory-efficient permutation trick | Barak Battash </title> <meta name="author" content="Barak Battash"> <meta name="description" content="How Megatron Core applies the routing weights before the experts' second linear layer, so the expert outputs no longer have to be kept for the backward pass."> <meta name="keywords" content="research, machine-learning, blog"> <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: https:; font-src 'self' data: https:; media-src 'self' https:; frame-src 'self' https:; connect-src 'self' https:;"> <style>
+  :root {
+    --max-content-width: 930px;
+  }
+</style> <link rel="stylesheet" href="/assets/css/tailwind.css?v=50c64c15cbb9fd1ce6056fdb8bcb4b62"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tocbot@4.36.4/dist/tocbot.css" integrity="sha256-zTN0r+0OKaIv2xqeNNIYxNk0pWJ6+IqPGc1iDgVzWF0=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.2.0/css/all.min.css" integrity="sha256-MVopmdyC2tYTiJ8wlktf0uh0v4NgT+vNdyVFepi7Q0c=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/academicons@1.9.5/css/academicons.min.css" integrity="sha256-SzrCOBJbGVFMahewkgjwnApaV2+av1DwMAA+/QGLyZw=" crossorigin="anonymous"> <link defer rel="stylesheet" href="https://cdn.jsdelivr.net/npm/scholar-icons@1.0.3/css/scholar-icons.css" integrity="sha256-VY3hHVj/hNX3fYG6wtbA6TcKJQl7+FthzGSyIB64klY=" crossorigin="anonymous"> <link defer rel="stylesheet" type="text/css" href="https://fonts.googleapis.com/css?family=Roboto:300,400,500,700|Roboto+Slab:100,300,400,500,700|Material+Icons&amp;display=swap"> <link defer rel="stylesheet" href="/assets/css/jekyll-pygments-themes-github.css?v=591dab5a4e56573bf4ef7fd332894c99" media="" id="highlight_theme_light"> <link rel="shortcut icon" href="data:image/svg+xml,&lt;svg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%20100%20100%22&gt;&lt;text%20y=%22.9em%22%20font-size=%2290%22&gt;%E2%9A%9B%EF%B8%8F&lt;/text&gt;&lt;/svg&gt;"> <link rel="stylesheet" href="/assets/css/main.css?v=3116ba77db9ee1581d05bb3e86fbf7f1"> <link rel="canonical" href="https://wonder1905.github.io/blog/2026/memory-efficient-permutation-megatron/"> <script src="/assets/js/theme.js?v=5286c3e4c334d0ecb8fc0c40ff4fa7ec"></script> <link defer rel="stylesheet" href="/assets/css/jekyll-pygments-themes-native.css?v=5847e5ed4a4568527aa6cfab446049ca" media="none" id="highlight_theme_dark"> <script>
+    initTheme();
+  </script> </head> <body class="fixed-top-nav "> <header> <nav id="navbar" class="navbar navbar-light navbar-expand-sm fixed-top" role="navigation"> <div class="container"> <a class="navbar-brand title font-weight-lighter" href="/"> <span class="font-weight-bold">Barak</span> Battash </a> <button class="navbar-toggler collapsed navbar-toggler-main" type="button" data-nav-toggle="navbarNav" aria-controls="navbarNav" aria-expanded="false" aria-label="Toggle navigation"> <span class="sr-only">Toggle navigation</span> <span class="icon-bar top-bar"></span> <span class="icon-bar middle-bar"></span> <span class="icon-bar bottom-bar"></span> </button> <div class="collapse navbar-collapse navbar-collapse-main" id="navbarNav"> <ul class="navbar-nav navbar-menu-list flex-nowrap"> <li class="nav-item "> <a class="nav-link" href="/">about </a> </li> <li class="nav-item active"> <a class="nav-link" href="/blog/">blog </a> </li> <li class="nav-item "> <a class="nav-link" href="/publications/">publications </a> </li> <li class="nav-item "> <a class="nav-link" href="/projects/">projects </a> </li> <li class="nav-item"> <button id="search-toggle" type="button" title="Search" aria-label="Open search"> <span class="nav-link">ctrl k <i class="fa-solid fa-magnifying-glass"></i></span> </button> </li> <li class="toggle-container"> <button id="light-toggle" type="button" title="Change theme" aria-label="Change color theme"> <i class="fa-half-sun-moon" id="light-toggle-system"></i> <i class="fa-solid fa-moon" id="light-toggle-dark"></i> <i class="fa-solid fa-sun" id="light-toggle-light"></i> </button> </li> </ul> </div> </div> </nav> <progress id="progress" value="0"> <div class="progress-container"> <span class="progress-bar"></span> </div> </progress> </header> <div class="container mt-5" role="main"> <div class="row"> <div class="col-sm-3"> <nav id="toc-sidebar" class="sticky-top toc toc-sidebar" aria-label="Table of contents" data-toc-collapse="expanded" data-toc-collapse-depth=""></nav> </div> <div class="col-sm-9"> <div class="post"> <header class="post-header"> <h1 class="post-title">Free memory in MoE training: the memory-efficient permutation trick</h1> <p class="post-meta"> Created on November 08, 2026 </p> <p class="post-tags"> <a href="/blog/2026"> <i class="fa-solid fa-calendar fa-sm"></i> 2026 </a>   ·   <a href="/blog/tag/megatron"> <i class="fa-solid fa-hashtag fa-sm"></i> megatron</a>   <a href="/blog/tag/moe"> <i class="fa-solid fa-hashtag fa-sm"></i> moe</a>   <a href="/blog/tag/memory"> <i class="fa-solid fa-hashtag fa-sm"></i> memory</a>   <a href="/blog/tag/optimization"> <i class="fa-solid fa-hashtag fa-sm"></i> optimization</a>   ·   <a href="/blog/category/research"> <i class="fa-solid fa-tag fa-sm"></i> research</a> </p> </header> <article class="post-content"> <div id="markdown-content"> <style>mjx-container[jax="CHTML"][display="true"] { overflow-y: hidden; padding: 0.3em 0; }</style> <p>Memory is one of the main hurdles in training large language models, which makes memory reduction a highly desirable goal. However, most memory reduction techniques pay for the saved memory with something else: activation recomputation pays with extra compute, and offloading pays with transfer bandwidth. The most valuable ones are those that cost very little.</p> <p>Section 4.1.2 of <a href="https://arxiv.org/pdf/2603.07685" rel="external nofollow noopener" target="_blank">Scalable Training of Mixture-of-Experts Models with Megatron Core</a> describes one: Memory-Efficient Permutation. A one-line algebraic rearrangement removes the need to keep an intermediate tensor for the backward pass. The routing weights are still applied, just at a different point, so it adds little extra compute. For DeepSeek-V3, the paper reports a substantial reduction in activation memory.</p> <p>This writeup walks through the math behind it, step by step. I assume basic familiarity with Mixture-of-Experts models, although most of the basics are covered here.</p> <h4 id="the-optimization-at-a-glance">The optimization at a glance</h4> <p>Each expert $i$ is a two-layer MLP with weights $W_1^{(i)}$, $W_2^{(i)}$ and an activation $\varphi$, here SwiGLU:</p> \[\mathcal{E}_i(x) = W_2^{(i)}\, \varphi\!\left(W_1^{(i)} x\right)\] <p>$\mathcal{T}(x)$ is the set of $k$ experts the router picks for token $x$, $p_i$ is the routing weight of expert $i$, and $y$ is the layer output.</p> <p>In the standard form, the routing weight scales each expert’s output, after the expert has run:</p> \[y = \sum_{i \in \mathcal{T}(x)} p_i \cdot W_2^{(i)}\, \varphi\!\left(W_1^{(i)} x\right) \qquad (1)\] <p>In Memory-Efficient Permutation, the routing weight scales the activation, before the second linear layer:</p> \[y = \sum_{i \in \mathcal{T}(x)} W_2^{(i)} \left(p_i \cdot \varphi\!\left(W_1^{(i)} x\right)\right) \qquad (2)\] <p>Since $W_2^{(i)}$ is linear and, as we assume, has no bias term, (1) and (2) are mathematically equivalent. Applying $p_i$ earlier lowers peak memory, because the router’s backward pass no longer needs the expert outputs to be kept.</p> <h4 id="moe-preliminaries">MoE preliminaries</h4> <p>In an MoE layer, a router scores every token against every expert and sends it to its top-$k$ experts. Tokens are first permuted so that all tokens bound for the same expert sit together. Each expert’s output is multiplied by its routing weight, then unpermuted back to the original token order and summed.</p> <h5 id="forward-pass">Forward pass</h5> <p>The equations follow one token $x$ and one of its $k$ chosen experts, so from here on we drop the expert index $i$, except in the sum over the $k$ experts: $W_1$ and $W_2$ are that expert’s weights. The shapes on the right are per token:</p> \[\begin{aligned} s &amp;= W_r\,x, &amp;&amp; x \in \mathbb{R}^{H},\;\; W_r \in \mathbb{R}^{E \times H},\;\; s \in \mathbb{R}^{E} \\ p &amp;= \mathrm{TopK}(\sigma(s)), &amp;&amp; p \in \mathbb{R}^{k} \\ z &amp;= W_1\,x, &amp;&amp; W_1 \in \mathbb{R}^{2F \times H},\;\; z \in \mathbb{R}^{2F} \\ e &amp;= W_2\,\varphi(z), &amp;&amp; \varphi(z) \in \mathbb{R}^{F},\;\; W_2 \in \mathbb{R}^{H \times F},\;\; e \in \mathbb{R}^{H} \\ y &amp;= \sum_{i \in \mathcal{T}(x)} p_i\, e_i, &amp;&amp; y \in \mathbb{R}^{H} \end{aligned}\] <p>$s$ holds the router logits over all $E$ experts, and $\sigma$ is the router’s score function (sigmoid, softmax, etc.). $p$ holds the $k$ routing weights; in the expert’s formulas below, $p$ is the weight of the expert we follow.</p> <p>$H$ is the hidden size and $F$ the expert’s inner width. With SwiGLU, $z$ has two halves of width $F$, and $\varphi$ multiplies the SiLU of one half by the other, so $\varphi(z)$ is $F$ wide.</p> <h5 id="backward-pass">Backward pass</h5> <p>We need three gradients of the training loss $L$: $\partial L / \partial W_2$, $\partial L / \partial W_r$ and $\partial L / \partial W_1$. Each starts from $\partial L / \partial y$, which arrives from the next layer. The formulas are per token; the full gradients are sums over all tokens. Any tensor a formula reads must be kept in memory from the forward pass, or recomputed.</p> <p><strong>For $W_2$</strong>, the gradient goes back from $y$ through the multiplication by $p$:</p> \[\frac{\partial L}{\partial W_2} = \frac{\partial L}{\partial e}\, \varphi(z)^{\top}\] <p>where:</p> \[\frac{\partial L}{\partial e} = p \cdot \frac{\partial L}{\partial y}\] <p>Thus:</p> \[\frac{\partial L}{\partial W_2} = \left(p \cdot \frac{\partial L}{\partial y}\right) \varphi(z)^{\top}\] <p><strong>For $W_r$</strong>, the gradient goes back from $y$ through the routing weights $p$ and the router logits $s$:</p> \[\frac{\partial L}{\partial W_r} = \frac{\partial L}{\partial s}\, x^{\top}\] <p>where:</p> \[\begin{aligned} \frac{\partial L}{\partial s} &amp;= \left(\frac{\partial p}{\partial s}\right)^{\!\top} \frac{\partial L}{\partial p} \\ \frac{\partial L}{\partial p} &amp;= \left(\frac{\partial L}{\partial y}\right)^{\!\top} e \end{aligned}\] <p>$\partial L / \partial p$ has one entry per chosen expert; the second line is the entry for our expert. Thus:</p> \[\frac{\partial L}{\partial W_r} = \left(\frac{\partial p}{\partial s}\right)^{\!\top} \left(\left(\frac{\partial L}{\partial y}\right)^{\!\top} e\right) x^{\top}\] <p><strong>For $W_1$</strong>, the gradient continues from $\partial L / \partial e$ above, back through $W_2$ and the activation:</p> \[\frac{\partial L}{\partial W_1} = \frac{\partial L}{\partial z}\, x^{\top}\] <p>where:</p> \[\frac{\partial L}{\partial z} = \left(\frac{\partial \varphi}{\partial z}\right)^{\!\top} W_2^{\top}\, \frac{\partial L}{\partial e}\] <p>Thus:</p> \[\frac{\partial L}{\partial W_1} = \left(\left(\frac{\partial \varphi}{\partial z}\right)^{\!\top} W_2^{\top}\left(p \cdot \frac{\partial L}{\partial y}\right)\right) x^{\top}\] <p>$\partial \varphi / \partial z$ is the $F \times 2F$ Jacobian of SwiGLU, and it is computed from $z$.</p> <p>The forward pass must save these tensors for the backward pass: $x,\ z,\ \varphi(z),\ e,\ p,\ \sigma(s)$.</p> <h4 id="memory-efficient-permutation">Memory-Efficient Permutation</h4> <p>Memory-Efficient Permutation aims to remove one of the saved tensors above, while keeping every gradient mathematically the same. To do so, the authors change the forward pass in one place: $p$ multiplies the activation $\varphi(z)$ before $W_2$, instead of multiplying the expert output $e$ after it. The router computes $s$ and $p$ exactly as before.</p> \[\begin{aligned} z &amp;= W_1\,x \\ h &amp;= p \cdot \varphi(z) \\ e' &amp;= W_2\,h \\ y &amp;= \sum_{i \in \mathcal{T}(x)} e'_i \end{aligned}\] <p>Each expert now outputs $e’ = W_2(p \cdot \varphi(z)) = p \cdot e$, so the step that sums the $k$ expert outputs no longer multiplies by $p$.</p> <h5 id="effect-on-the-backward-pass">Effect on the backward pass</h5> <p>All three gradients keep their values. $\partial L / \partial W_1$ comes out as before, and $\partial L / \partial W_2$ now reads $h$ instead of $\varphi(z)$, which has the same size. The main change is how $\partial L / \partial W_r$ is computed: it no longer reads $e$.</p> <p><strong>For $W_r$</strong>, the gradient now goes back from $y$ through $W_2$ and $h$ to $p$, and then through $s$ as before:</p> \[\frac{\partial L}{\partial W_r} = \frac{\partial L}{\partial s}\, x^{\top}\] <p>where:</p> \[\begin{aligned} \frac{\partial L}{\partial s} &amp;= \left(\frac{\partial p}{\partial s}\right)^{\!\top} \frac{\partial L}{\partial p} \\ \frac{\partial L}{\partial p} &amp;= \left(\frac{\partial L}{\partial h}\right)^{\!\top} \varphi(z) \\ \frac{\partial L}{\partial h} &amp;= W_2^{\top}\, \frac{\partial L}{\partial y} \end{aligned}\] <p>Thus:</p> \[\frac{\partial L}{\partial W_r} = \left(\frac{\partial p}{\partial s}\right)^{\!\top} \left(\left(W_2^{\top} \frac{\partial L}{\partial y}\right)^{\!\top} \varphi(z)\right) x^{\top}\] <p>Note that although this expression for $\partial L / \partial W_r$ differs from the standard one, both give the same value (leaving floating-point artifacts aside). The only gradient that needed $e$ no longer depends on it, so there is no need to save $e$ during the forward pass for the backward pass. The authors claim a total saving of about 26.3 GB of activation memory per GPU, although they do not state the sequence length or micro-batch size behind this number.</p> <p>The paper notes that $\varphi(z)$ is not saved either, thanks to a fused SwiGLU kernel: its backward recomputes $\varphi(z)$ on the fly from $z$, which is kept anyway for the activation’s own backward, so no extra buffer is needed.</p> <h4 id="summary">Summary</h4> <p>Memory-Efficient Permutation shows how a small mathematical rearrangement can keep large tensors out of memory. Unlike most memory reduction techniques, it comes at little cost: it needs no offloading to the host and no lower precision, only a close look at which tensors the backward pass actually reads. The Megatron team sees enough value in it to make it the default path for MoE experts: it has been built in since <a href="https://github.com/NVIDIA/Megatron-LM/commit/2659630721ac87237c8cb772b1c2f1b34176f443" rel="external nofollow noopener" target="_blank">Megatron Core v0.13</a>, with no flag to turn it off.</p> <p>P.S. If you are curious where the name Memory-Efficient Permutation comes from, see the Appendix.</p> <hr style="width: 20%; margin: 2.5rem auto; border: 0; border-top: 1px solid currentColor; opacity: 0.3;"> <h4 id="appendix-where-the-name-comes-from">Appendix: where the name comes from</h4> <p>As described in MoE preliminaries, tokens are permuted before the experts and unpermuted after them. In Megatron, the multiplication by the routing weights used to be part of the unpermute step: while moving each expert output back to its token’s position, unpermute multiplied it by its routing weight $p_i$ and summed the $k$ results. Since $\partial L / \partial p$ reads the expert output $e$, unpermute had to keep the expert outputs in memory until the backward pass.</p> <p>Memory-Efficient Permutation takes the multiplication out of unpermute. The permute step now reorders the routing weights along with the tokens, so each copy of a token reaches its expert together with its own $p_i$. The expert does the multiplication, and unpermute only moves the outputs back and sums them. Because the change is made in the permute and unpermute steps, it is called Memory-Efficient Permutation. Section 4.3.3 of the paper describes the two steps this way.</p> </div> </article> </div> </div> </div> </div> <footer class="fixed-bottom" role="contentinfo"> <div class="container mt-0"> © Copyright 2026 Barak Battash. Powered by <a href="https://jekyllrb.com/" target="_blank" rel="external nofollow noopener">Jekyll</a> with <a href="https://github.com/alshedivat/al-folio" rel="external nofollow noopener" target="_blank">al-folio</a> theme. Hosted by <a href="https://pages.github.com/" target="_blank" rel="external nofollow noopener">GitHub Pages</a>. </div> </footer> <script>
+  window.alFolio = {
+    compatBootstrap: false
+  };
+</script> <script src="/assets/js/nav-toggle.js?v=141bd79a73ebc0f0b6ea58e440ae79fc"></script> <script defer src="https://cdn.jsdelivr.net/npm/masonry-layout@4.2.2/dist/masonry.pkgd.min.js" integrity="sha256-Nn1q/fx0H7SNLZMQ5Hw5JLaTRZp0yILA/FRexe19VdI=" crossorigin="anonymous"></script> <script defer src="https://cdn.jsdelivr.net/npm/imagesloaded@5.0.0/imagesloaded.pkgd.min.js" integrity="sha256-htrLFfZJ6v5udOG+3kNLINIKh2gvoKqwEhHYfTTMICc=" crossorigin="anonymous"></script> <script defer src="/assets/js/masonry.js?v=e49affc7bd2646f6acdad1dbe02c2359" type="text/javascript"></script> <script defer type="text/javascript" id="MathJax-script" src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js" integrity="sha256-MASABpB4tYktI2Oitl4t+78w/lyA+D7b/s9GEP0JOGI=" crossorigin="anonymous"></script> <script src="/assets/al_math/js/mathjax-setup.js"></script> <script src="/assets/js/tooltips-setup.js?v=fe487e99db6c43751e6e7bdb2d6a0611"></script> <script defer src="https://cdn.jsdelivr.net/npm/tocbot@4.36.4/dist/tocbot.min.js" integrity="sha256-lo/r+jQ81wWrxdIiiiEEd538z4+dTJTt+leOuAS7GCw=" crossorigin="anonymous"></script> <script src="/assets/js/no_defer.js?v=53b1b1a645525975c963ce8bf8bfefcf"></script> <script defer src="/assets/js/common.js?v=87baac90f765f2f3362dcf6aaf312a8a"></script> <script defer src="/assets/js/copy_code.js?v=c8a01c11a92744d44b093fc3bda915df" type="text/javascript"></script> <script defer src="/assets/js/jupyter_new_tab.js?v=896d254890d9b47f0281f63bfccf0dee"></script> <script async src="https://d1bxh8uas1mnw7.cloudfront.net/assets/embed.js"></script> <script async src="https://badge.dimensions.ai/badge.js"></script> <script defer src="https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist/medium-zoom.min.js" integrity="sha256-ZgMyDAIYDYGxbcpJcfUnYwNevG/xi9OHKaR/8GK+jWc=" crossorigin="anonymous"></script> <script defer src="/assets/al_img_tools/js/zoom.js"></script> <script defer src="/assets/js/progress-bar.js?v=499464c5c63ced6cf7ad62509f1e2610" type="text/javascript"></script> <script src="https://cdn.jsdelivr.net/npm/vanilla-back-to-top@7.2.1/dist/vanilla-back-to-top.min.js" integrity="sha256-uMJJ3EoTyfRBoTbR+lrfu1uRQ87RZG8AR3cVNuQVeFg=" crossorigin="anonymous"></script> <script>
+    addBackToTop();
+  </script> <script type="module" src="/assets/al_search/js/search/ninja-keys.min.js"></script> <ninja-keys hidebreadcrumbs noautoloadmdicons placeholder="Type to start searching"></ninja-keys> <script src="/assets/al_search/js/search-setup.js"></script> <script>
+// get the ninja-keys element
+const ninja = document.querySelector('ninja-keys');
+
+// add the home and posts menu items
+ninja.data = [{
+    id: "nav-about",
+    title: "about",
+    section: "Navigation",
+    handler: () => {
+      window.location.href = "/";
+    },
+  },{id: "nav-blog",
+          title: "blog",
+          description: "",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/blog/";
+          },
+        },{id: "nav-publications",
+          title: "publications",
+          description: "publications by categories in reversed chronological order. generated by jekyll-scholar.",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/publications/";
+          },
+        },{id: "nav-projects",
+          title: "projects",
+          description: "",
+          section: "Navigation",
+          handler: () => {
+            window.location.href = "/projects/";
+          },
+        },{id: "post-free-memory-in-moe-training-the-memory-efficient-permutation-trick",
+        
+          title: "Free memory in MoE training: the memory-efficient permutation trick",
+        
+        description: "How Megatron Core applies the routing weights before the experts&#39; second linear layer, so the expert outputs no longer have to be kept for the backward pass.",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/memory-efficient-permutation-megatron/";
+          
+        },
+      },{id: "post-engram-parameters-you-look-up",
+        
+          title: "Engram - parameters you look up",
+        
+        description: "How DeepSeek-V4.1-Flash hashes the last few tokens into rows of a 196B-parameter table, gates those rows into the residual stream, and serves and trains that table.",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/engram-deepseek-v41/";
+          
+        },
+      },{id: "post-modern-residual-streams-mhc-and-gated-residual",
+        
+          title: "Modern residual streams - mHC and Gated Residual",
+        
+        description: "DeepSeek-V4&#39;s mHC and Qwen3.8-Flash-Next&#39;s Gated Residual widen the residual stream into four dynamically controlled lanes.",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/manifold-constrained-hyper-connections-deepseek-v4/";
+          
+        },
+      },{id: "post-grouped-output-projection",
+        
+          title: "Grouped Output Projection",
+        
+        description: "The Grouped Output Projection in DeepSeek-V4, goals, technique and relations to grouped output attention",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2026/grouped-output-projection-deepseek-v4/";
+          
+        },
+      },{id: "post-mid-training-amp-modern-llm-recipes",
+        
+          title: "Mid-Training &amp; Modern LLM Recipes",
+        
+        description: "What mid-training actually is, and how it shows up in Olmo-2, Phi-4, Yi, Qwen3, Pangu and SmolLM3.",
+        section: "Posts",
+        handler: () => {
+          
+            window.location.href = "/blog/2025/mid-training-modern-llm-recipes/";
+          
+        },
+      },{
+        id: 'social-github',
+        title: 'GitHub',
+        section: 'Socials',
+        handler: () => {
+          window.open("https://github.com/Wonder1905", "_blank");
+        },
+      },{
+        id: 'social-rss',
+        title: 'RSS Feed',
+        section: 'Socials',
+        handler: () => {
+          window.open("/feed.xml", "_blank");
+        },
+      },{
+      id: 'light-theme',
+      title: 'Change theme to light',
+      description: 'Change the theme of the site to Light',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("light");
+      },
+    },
+    {
+      id: 'dark-theme',
+      title: 'Change theme to dark',
+      description: 'Change the theme of the site to Dark',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("dark");
+      },
+    },
+    {
+      id: 'system-theme',
+      title: 'Use system default theme',
+      description: 'Change the theme of the site to System Default',
+      section: 'Theme',
+      handler: () => {
+        setThemeSetting("system");
+      },
+    },];
+
+</script> <script src="/assets/al_search/js/shortcut-key.js"></script> </body> </html>
